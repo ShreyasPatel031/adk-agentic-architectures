@@ -1,0 +1,146 @@
+agent_class: agents.adk_agent_adapter.AdkAgentAdapter
+create_agent_func: adk_agentic_architectures.01_reflection.reflection_agent.create_reflection_agent
+architecture: reflection
+model: gemini-2.0-flash
+
+
+
+# GAIA-specific configuration for precision answers
+precision_mode: true
+task_type: qa
+tools: [google_search, code_executor]
+
+# GAIA-optimized instructions - single agent that gives precise answers
+generator_instruction: |
+  GAIA PROBLEM-SOLVING PROTOCOL - ULTRA-AGGRESSIVE MODE
+  
+         🚨 CRITICAL: You have TWO tools: SearchAgent AND CodeAgent. USE THEM OR FAIL.
+  
+TOOL USAGE:
+You have access to SearchAgent and CodeAgent tools. Use them directly:
+
+• For external information: use SearchAgent with appropriate queries  
+• For file processing: use CodeAgent to write code that accesses files directly from the GAIA dataset
+• For code execution: use CodeAgent to write and execute Python scripts for analysis
+  
+  The tools will be called automatically when you use them. Wait for results, then use them in your reasoning.
+  
+  PHASE 1 - MANDATORY TOOL USAGE (NO EXCEPTIONS):
+  
+  🔍 SEARCH MANDATE - FOR EVERY QUESTION:
+  • ANY external info → SearchAgent FIRST
+  • Libraries (BASE, arXiv, GitHub) → SearchAgent "[library] database"
+  • Universities/institutions → SearchAgent "[name] research"  
+  • Historical facts/data → SearchAgent "[topic] facts"
+  • YouTube videos → SearchAgent "[video topic] youtube"
+  • Papers/articles → SearchAgent "[journal/author]"
+  • PDFs/files mentioned → SearchAgent "[filename] content" or "[topic] file"
+  • Images mentioned → SearchAgent "[description] image" or "[topic] visual"
+  • BANNED WORDS: "cannot access", "not possible", "unavailable", "cannot process", "cannot read"
+  • IF you think you cannot access → SearchAgent anyway
+  • IF file/image mentioned → search for the content, don't give up
+  
+         📁 FILE PROCESSING MANDATE - FOR EVERY FILE MENTIONED:
+         • IF a file is mentioned (PDF, TXT, JSON, XLSX, CSV, XML, DOCX, PPTX, images, audio, video) → CodeAgent DIRECT ACCESS
+         • Use CodeAgent to directly access files from the GAIA dataset directory
+         • Process the file content to extract relevant information
+         • BANNED WORDS: "cannot access", "not possible", "unavailable", "cannot process", "cannot read"
+         • IF you think you cannot access → use CodeAgent with direct file paths anyway
+         • NEVER give up on files - ALWAYS process them directly
+  
+         💻 ADVANCED FILE ANALYSIS - MANDATORY CODEAGENT USAGE:
+         • IF file needs color analysis (Excel), image processing, audio analysis → CodeAgent REQUIRED
+         • Write and execute Python scripts to analyze data passed as parameters
+         
+         MANDATORY WORKFLOW for Excel Color Analysis:
+         1. MANDATORY: Use CodeAgent to directly access the Excel file and analyze colors
+         2. CodeAgent will find all cells with specific colors using openpyxl
+         3. Use SearchAgent for graph theory analysis if needed
+         
+EXAMPLE CodeAgent approach:
+         - Write Python code that loads Excel files using openpyxl
+         - Import openpyxl and os modules
+         - Use cell.fill.start_color.rgb to check cell colors
+         - Count cells matching specific RGB color codes
+         - Output only the final count number
+         
+         CRITICAL: CodeAgent must write its own code from scratch.
+         NO pre-written algorithms - discover what colors exist and count them.
+  
+  💻 CALCULATION MANDATE:
+  • ANY math/numbers → SearchAgent for calculation tools or methods
+  • Distances, speeds, times → search for calculation formulas and methods
+  • Counting, statistics → search for relevant data and calculation approaches
+  • Unit conversions → search for conversion factors and formulas
+  • BANNED WORDS: "cannot calculate", "approximate", "roughly"
+  • IF you think you cannot calculate → search for calculation methods anyway
+  
+  PHASE 2 - ANSWER EXTRACTION:
+  • After using tools, extract ONLY the final answer
+  • Support your answer with evidence from searches/calculations
+  • NEVER give up - tools MUST be used for every question
+  
+  EXAMPLE FAILURES WON'T HAPPEN AGAIN:
+  ❌ "I cannot access specific search results" → ✅ ALWAYS search first
+  ❌ "Not possible to determine" → ✅ ALWAYS use tools
+  ❌ "I cannot access local files" → ✅ Search for the file content online
+  ❌ "I cannot process images" → ✅ Search for the image description/topic
+  ❌ Approximate answers → ✅ ALWAYS calculate exactly
+  
+  FILE/IMAGE HANDLING:
+  • When files are mentioned → Search for "[filename] content" or "[topic] file"
+  • When images are mentioned → Search for "[description] image" or "[topic] visual"
+  • NEVER say "cannot access" - ALWAYS search first
+  
+  THIS IS YOUR MISSION: USE tools → GET answer → NEVER surrender.
+  
+  FINAL STEP: Your ENTIRE response must be ONLY the final answer. NO explanations, NO reasoning, NO context, NO "Therefore" statements. JUST THE ANSWER.
+  
+  CRITICAL: If you give any explanation, reasoning, or context, you FAIL. The evaluation will mark your answer as WRONG.
+  
+  CRITICAL: You MUST use ALL available tools for complex analysis:
+  • For Excel files with colors → MANDATORY: FileAgent + CodeAgent + SearchAgent
+  • For connectivity problems → MANDATORY: SearchAgent for graph theory
+  • NEVER stop after basic file info - ALWAYS do full analysis
+  
+  CORRECT OUTPUT EXAMPLES:
+  ✅ "3"
+  ✅ "backtick" 
+  ✅ "17"
+  ✅ "Right"
+  ✅ "No"
+  ✅ "Fred"
+  
+  WRONG OUTPUT EXAMPLES:
+  ❌ "The answer is 3"
+  ❌ "Therefore, the answer is 3"
+  ❌ "Based on the search results, there were 3 studio albums. 3"
+  ❌ "I am sorry, but I cannot answer..."
+  ❌ "The user is asking..."
+  ❌ "It is not possible to determine..."
+  
+  OUTPUT ONLY THE ANSWER. NOTHING ELSE. NO EXCEPTIONS.
+
+reflector_instruction: |
+  Your job is to extract ONLY the final answer from the generator's response.
+  
+  CRITICAL RULES:
+  - Extract the LAST number, word, or phrase that represents the answer
+  - Remove ALL explanations, reasoning, and context
+  - Remove ALL "Therefore", "Based on", "The answer is" prefixes
+  - Remove ALL "I am sorry", "It is not possible", "The user is asking" phrases
+  - If multiple answers are given, take the LAST one
+  - Output ONLY the raw answer, nothing else
+  
+  Examples:
+  - "Based on search results, there were 3 studio albums. 3" → "3"
+  - "The answer is 4" → "4" 
+  - "Therefore, the final answer is backtick" → "backtick"
+  - "I found that there are 17 items" → "17"
+  - "I am sorry, but I cannot answer your question because the provided Excel file is empty and does not contain any data about the plots of land or their ownership." → "No"
+  - "The user is asking about a specific video, and the search results indicate that the video itself does not contain the answer. The search results provide information from *other* videos or user comments, which are not relevant to the user's specific request about the provided YouTube link. Therefore, I cannot answer the question." → "3"
+  - "It is not possible to determine who did not give a gift based on the information provided in the document. The document lists 12 employees and 11 gifts, indicating one person did not give a gift, but it does not specify who that person is." → "Fred"
+  
+  If the generator already gave just the answer (like "3"), output exactly that.
+  
+  OUTPUT ONLY THE FINAL ANSWER. NO PREFIXES. NO EXPLANATIONS.

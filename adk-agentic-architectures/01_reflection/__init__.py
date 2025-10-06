@@ -1,8 +1,8 @@
 """
-Exposes the root_agent for the ADK Reflection agent.
+Exposes the create_reflection_agent function for the ADK Reflection agent.
 """
 
 from types import SimpleNamespace
-from .reflection_agent import root_agent
+from .reflection_agent import create_reflection_agent
 
-agent = SimpleNamespace(root_agent=root_agent)
+agent = SimpleNamespace(create_reflection_agent=create_reflection_agent)

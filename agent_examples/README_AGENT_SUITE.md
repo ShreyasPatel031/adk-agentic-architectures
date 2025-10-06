@@ -233,6 +233,215 @@ response_match_score: 0.02 (expected ≥ 0.01)
 **Debug**: Use `--print_detailed_results` to see actual response
 **Fix**: Check if agent is answering the question or just running its internal process
 
+## 🚨 CRITICAL: ADK Function Calling Limitation (GitHub Issue #53)
+
+### ❌ Known Limitation: SequentialAgent with Tool-Equipped Sub-Agents
+**Error**: `400 INVALID_ARGUMENT. {'error': {'code': 400, 'message': 'Tool use with function calling is unsupported', 'status': 'INVALID_ARGUMENT'}}`
+
+**Root Cause**: When `SequentialAgent` uses `sub_agents`, ADK internally uses function calling to delegate tasks. If a sub-agent has tools like `google_search`, the API rejects this sequence: function call → tool execution.
+
+**Reference**: [GitHub Issue #53](https://github.com/google/adk-python/issues/53)
+
+### ✅ WORKAROUND: AgentTool Pattern
+```python
+# WORKAROUND: Use AgentTool to wrap individual agents with tools
+from google.adk.tools import agent_tool
+
+search_agent = Agent(
+    model="gemini-2.0-flash-exp",
+    name="SearchAgent", 
+    instruction="You're a specialist in Google Search",
+    tools=[google_search]
+)
+
+file_agent = Agent(
+    model="gemini-2.0-flash-exp",
+    name="FileAgent",
+    instruction="You're a specialist in file processing", 
+    tools=[file_processor]
+)
+
+root_agent = Agent(
+    name="RootAgent",
+    model="gemini-2.0-flash-exp",
+    instruction="Orchestrate your agents to solve problems",
+    tools=[
+        agent_tool.AgentTool(agent=search_agent),  # ← Wrap agents as tools
+        agent_tool.AgentTool(agent=file_agent)
+    ]
+)
+```
+
+**Key**: Use `AgentTool` to wrap individual agents with tools, avoid `SequentialAgent` with `sub_agents`.
+
+## 🚨 CRITICAL: Tool Instantiation Best Practices
+
+### ✅ CORRECT: Tool Instantiation
+```python
+# CORRECT: Instantiate the tool class
+from google.adk.tools.google_search_tool import GoogleSearchTool
+gs = GoogleSearchTool()  # instance has .name and .run_async
+resolved_tools.append(gs)
+
+# Validate tools are callable
+assert hasattr(gs, "name") and callable(getattr(gs, "run_async", None))
+```
+
+### ❌ WRONG: Module Import
+```python
+# WRONG: Importing the module, not the class
+from google.adk.tools import google_search  # This is a module!
+resolved_tools.append(google_search)  # Module has no .run_async
+```
+
+### 🔧 Tool Validation Pattern
+```python
+def validate_tools(tools):
+    for t in tools:
+        if not hasattr(t, "name") or not callable(getattr(t, "run_async", None)):
+            raise ValueError(f"Invalid tool: {t!r} (needs .name and .run_async)")
+```
+
+## 🔄 SequentialAgent State Injection Best Practices
+
+### ✅ CORRECT: State Passing Between Sub-Agents
+```python
+# Generator writes to state
+generator = Agent(
+    name="Generator",
+    model="gemini-2.5-flash-lite",
+    instruction="Solve the problem step by step...",
+    tools=[google_search],
+    output_key="generator_response"  # ← CRITICAL: Writes to session.state
+)
+
+# Reflector reads from state via template injection
+reflector = Agent(
+    name="Reflector", 
+    model="gemini-2.5-flash-lite",
+    instruction="Extract the final answer from: {generator_response}"  # ← State injection
+)
+
+# SequentialAgent handles state passing automatically
+root_agent = SequentialAgent(sub_agents=[generator, reflector])
+```
+
+### ❌ WRONG: Manual State Mutation
+```python
+# WRONG: Don't mutate kwargs['new_message']
+async for event in sub_agent.run_async(ctx=ctx, **kwargs):
+    kwargs['new_message'] = ...  # ← This breaks ADK's state management
+```
+
+### 🔧 State Injection Verification
+```python
+# Log state after generator completes
+logger.info("State keys: %s", list(ctx.session.state.keys()))
+logger.info("generator_response: %s", ctx.session.state.get("generator_response", ""))
+
+# Verify reflector receives the state
+# The {generator_response} placeholder should be replaced with actual content
+```
+
+## 🎯 GAIA-Optimized Agent Patterns
+
+### Pattern: Reflection Agent for GAIA
+```python
+def create_gaia_reflection_agent(config):
+    # 1. Proper tool instantiation
+    tools, code_executor = resolve_tools_correctly(config.get("tools", []))
+    
+    # 2. Generator with tools and state output
+    generator = Agent(
+        name="Generator",
+        model=config["model"],
+        instruction=config["generator_instruction"],
+        tools=tools,
+        code_executor=code_executor,
+        output_key="generator_response"
+    )
+    
+    # 3. Reflector with state injection
+    reflector = Agent(
+        name="Reflector",
+        model=config["model"], 
+        instruction=f"Extract final answer from: {config['reflector_instruction']}"
+    )
+    
+    # 4. SequentialAgent handles state passing
+    return SequentialAgent(sub_agents=[generator, reflector])
+```
+
+### Pattern: Tool Resolution Function
+```python
+def resolve_tools_correctly(tool_names):
+    """Resolve tool names to actual tool instances."""
+    resolved_tools = []
+    code_executor = None
+    
+    for tool_name in tool_names:
+        if tool_name == "google_search":
+            from google.adk.tools.google_search_tool import GoogleSearchTool
+            gs = GoogleSearchTool()  # ← Instance, not module
+            resolved_tools.append(gs)
+            
+        elif tool_name == "code_executor":
+            from google.adk.code_executors import BuiltInCodeExecutor
+            code_executor = BuiltInCodeExecutor()
+    
+    # Validate all tools are callable
+    for t in resolved_tools:
+        assert hasattr(t, "name") and callable(getattr(t, "run_async", None))
+    
+    return resolved_tools, code_executor
+```
+
+## 🚫 Common Anti-Patterns to Avoid
+
+### ❌ Anti-Pattern 1: Module vs Instance Confusion
+```python
+# WRONG: Using module as tool
+from google.adk.tools import google_search
+tools.append(google_search)  # Module has no .run_async
+
+# CORRECT: Using tool instance  
+from google.adk.tools.google_search_tool import GoogleSearchTool
+tools.append(GoogleSearchTool())  # Instance has .run_async
+```
+
+### ❌ Anti-Pattern 2: Manual State Mutation
+```python
+# WRONG: Mutating new_message
+async for event in sub_agent.run_async(ctx=ctx, **kwargs):
+    kwargs['new_message'] = f"Previous result: {result}"  # Breaks ADK
+
+# CORRECT: Use output_key + state injection
+generator = Agent(output_key="result")
+reflector = Agent(instruction="Based on: {result}")  # ADK handles injection
+```
+
+### ❌ Anti-Pattern 3: Missing Tool Validation
+```python
+# WRONG: No validation
+tools.append(some_object)
+
+# CORRECT: Always validate
+assert hasattr(t, "name") and callable(getattr(t, "run_async", None))
+```
+
+### ❌ Anti-Pattern 4: Hardcoded Fallbacks
+```python
+# WRONG: Silent fallbacks hide configuration issues
+def get_instruction(config):
+    return config.get("instruction", "Generic fallback")  # Hides missing config
+
+# CORRECT: Fail fast on missing configuration
+def get_instruction(config):
+    if "instruction" not in config:
+        raise ValueError("❌ MISSING instruction in config - NO FALLBACKS ALLOWED")
+    return config["instruction"]
+```
+
 ## 🏗️ Configuration-Driven Agents
 
 For complex agents, use YAML configuration:
