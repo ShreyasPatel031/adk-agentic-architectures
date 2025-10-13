@@ -1,112 +1,97 @@
 """
-RLHF (Self-Refine) ADK Agent (config-driven)
------------------------------------------------------
-- Implements the RLHF pattern: Draft → [Critique → Revise] in a loop
-- Uses SequentialAgent containing LoopAgent with nested SequentialAgent
-- Configurable via YAML.
+RLHF ADK Agent - Human feedback
 """
 
-import json
-import os
 import yaml
-from typing import Any, Dict, List, Union, Optional, AsyncGenerator
-from dataclasses import dataclass, field
+from pathlib import Path
+from google.adk.agents import Agent, BaseAgent, SequentialAgent, LoopAgent
+from types import SimpleNamespace
 
-from google.adk.agents import Agent, BaseAgent, LlmAgent, SequentialAgent, LoopAgent, ParallelAgent
+# Import from core
+import sys
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from core import create_tracer, create_tool_wrappers
 
-# Built-in tools registry
-_BUILTIN_TOOL_REGISTRY: Dict[str, Any] = {}
+import logging
+logger = logging.getLogger('rlhf')
 
-def _maybe_import_builtin_tools() -> None:
-    """Lazy load built-in tools to avoid import errors."""
-    global _BUILTIN_TOOL_REGISTRY
-    if _BUILTIN_TOOL_REGISTRY:
-        return
-    try:
-        from google.adk.tools import google_search
-        _BUILTIN_TOOL_REGISTRY["google_search"] = google_search
-    except ImportError:
-        pass
-    try:
-        from google.adk.tools import code_executor
-        _BUILTIN_TOOL_REGISTRY["code_executor"] = code_executor
-    except ImportError:
-        pass
 
-@dataclass
-class SubAgentConfig:
-    name: str
-    model: str
-    instruction: str
-    tools: List[str] = field(default_factory=list)
-    output_key: Optional[str] = None
+def load_config(config_path: str = None) -> dict:
+    """Load configuration from YAML"""
+    if config_path is None:
+        config_path = Path(__file__).parent / "config" / "rlhf_agent.yaml"
+    with open(config_path) as f:
+        return yaml.safe_load(f)
 
-@dataclass
-class WorkflowAgentConfig:
-    name: str
-    architecture: str
-    sub_agents: List[Union[SubAgentConfig, "WorkflowAgentConfig"]] = field(default_factory=list)
-    max_iterations: Optional[int] = None
 
-    @staticmethod
-    def from_dict(data: Dict[str, Any]) -> "WorkflowAgentConfig":
-        sub_agent_configs = []
-        for sub in data.get("sub_agents", []):
-            if "architecture" in sub:
-                sub_agent_configs.append(WorkflowAgentConfig.from_dict(sub))
-            else:
-                sub_agent_configs.append(SubAgentConfig(**sub))
-        
-        return WorkflowAgentConfig(
-            name=data["name"],
-            architecture=data["architecture"],
-            sub_agents=sub_agent_configs,
-            max_iterations=data.get("max_iterations")
-        )
-
-def build_agent_from_config(config: Union[SubAgentConfig, WorkflowAgentConfig]) -> BaseAgent:
-    """Recursively builds agents and workflow agents from config."""
-    if isinstance(config, SubAgentConfig):
-        return Agent(
-            name=config.name,
-            model=config.model,
-            instruction=config.instruction,
-            tools=resolve_tools(config.tools),
-            output_key=config.output_key,
+def create_rlhf_agent(config: dict) -> Agent:
+    """Create agent from configuration"""
+    
+    # Setup tracing
+    tracer = create_tracer(config['output']['trace_directory'])
+    callbacks = tracer.get_callbacks()
+    
+    # Setup tools
+    wrapped_tools = []
+    if config.get('tools'):
+        wrapped_tools = create_tool_wrappers(
+            tools=config['tools'],
+            model=config['model'],
+            callbacks=callbacks
         )
     
-    sub_agents = [build_agent_from_config(sub) for sub in config.sub_agents]
+    # Create agents from config
+    draft = Agent(
+        name=config['agents']['draft']['name'],
+        instruction=config['agents']['draft']['instruction'],
+        model=config['model'],
+        tools=wrapped_tools,
+        output_key=config['agents']['draft']['output_key'],
+        **callbacks
+    )
     
-    if config.architecture == "sequential":
-        return SequentialAgent(name=config.name, sub_agents=sub_agents)
-    elif config.architecture == "loop":
-        return LoopAgent(name=config.name, sub_agents=sub_agents, max_iterations=config.max_iterations)
-    elif config.architecture == "parallel":
-        return ParallelAgent(name=config.name, sub_agents=sub_agents)
-    else:
-        raise ValueError(f"Unknown architecture: {config.architecture}")
-
-def resolve_tools(names: List[str]) -> List[Any]:
-    _maybe_import_builtin_tools()
-    tools = []
-    for n in names:
-        t = _BUILTIN_TOOL_REGISTRY.get(n)
-        if t:
-            tools.append(t)
-    return tools
-
-def create_agent(
-    config_file_path: Optional[str] = None
-) -> BaseAgent:
-    """Create an agent from a config file."""
-    if config_file_path is None:
-        config_file_path = os.path.join(os.path.dirname(__file__), "config", "rlhf_agent.yaml")
-
-    with open(config_file_path, "r", encoding="utf-8") as file:
-        config_yaml = yaml.safe_load(file)
+    critic = Agent(
+        name=config['agents']['critic']['name'],
+        instruction=config['agents']['critic']['instruction'],
+        model=config['model'],
+        output_key=config['agents']['critic']['output_key'],
+        **callbacks
+    )
     
-    config = WorkflowAgentConfig.from_dict(config_yaml)
+    reviser = Agent(
+        name=config['agents']['reviser']['name'],
+        instruction=config['agents']['reviser']['instruction'],
+        model=config['model'],
+        output_key=config['agents']['reviser']['output_key'],
+        **callbacks
+    )
+    
+    # Wire architecture
+    refinement_loop = LoopAgent(
+        name="RefinementLoop",
+        sub_agents=[
+            SequentialAgent(
+                name="CriticReviseSequence",
+                sub_agents=[critic, reviser],
+                **callbacks
+            )
+        ],
+        max_iterations=3,
+        **callbacks
+    )
+    
+    root = SequentialAgent(
+        name="RLHFAgent",
+        sub_agents=[draft, refinement_loop],
+        **callbacks
+    )
+    
+    return root
 
-    return build_agent_from_config(config)
+# Exports for __init__.py
+def create_agent(config: dict) -> BaseAgent:
+    return create_rlhf_agent(config)
 
-root_agent = create_agent()
+default_config = load_config()
+root_agent = create_agent(default_config)
+agent = SimpleNamespace(root_agent=root_agent)

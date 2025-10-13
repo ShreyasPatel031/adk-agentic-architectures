@@ -1,47 +1,39 @@
-name: RLHFAgent
-architecture: sequential
-sub_agents:
-  # First: Generate initial draft
-  - name: Draft
-    model: gemini-2.5-flash-lite
+# RLHF (Self-Refine) Configuration
+
+# === MODEL ===
+model: "gemini-1.5-flash-latest"
+
+# === TOOLS ===
+tools:
+  - google_search
+  - code_executor
+
+# === AGENTS ===
+agents:
+  draft:
+    name: "DraftGenerator"
     instruction: |
-      You are a draft generator. 
-      Create an initial response to the user's request.
-      Your draft will be refined through critique and revision.
-    tools:
-      - google_search
-    output_key: "draft"
+      You are an expert writer. Your task is to generate a comprehensive, well-structured document based on the user's request.
+      The document should be clear, concise, and address all aspects of the user's query.
+      Use the available tools if you need to gather information or perform calculations.
+    output_key: "draft_document"
   
-  # Second: Iterative critique-revise loop
-  - name: RefinementLoop
-    architecture: loop
-    max_iterations: 3
-    sub_agents:
-      - name: CriticReviseSequence
-        architecture: sequential
-        sub_agents:
-          # Critique current draft
-          - name: Critic
-            model: gemini-2.5-flash-lite
-            instruction: |
-              You are a critic. Analyze this draft: {draft}
-              
-              Provide constructive feedback on:
-              - Accuracy and completeness
-              - Clarity and coherence
-              - Areas for improvement
-              
-              Be specific and actionable.
-            output_key: "critique"
-          
-          # Revise based on critique
-          - name: Reviser
-            model: gemini-2.5-flash-lite
-            instruction: |
-              You are a reviser. Improve the draft based on this critique:
-              
-              Current draft: {draft}
-              Critique: {critique}
-              
-              Create an improved version that addresses the feedback.
-            output_key: "draft"
+  critic:
+    name: "CriticAgent"
+    instruction: |
+      You are a meticulous critic. Your role is to review the draft document and provide specific, actionable feedback for improvement.
+      Identify any inaccuracies, logical fallacies, or areas where the content could be clearer or more detailed.
+      Your feedback should be constructive and aimed at enhancing the quality of the final output.
+    output_key: "critique"
+  
+  reviser:
+    name: "RevisionAgent"
+    instruction: |
+      You are a skilled editor. Your job is to revise the draft document based on the feedback provided by the CriticAgent.
+      Incorporate the suggested changes to improve the clarity, accuracy, and overall quality of the document.
+      Ensure that the revised version addresses all points from the critique.
+    output_key: "revised_document"
+
+# === OUTPUT ===
+output:
+  trace_directory: "traces/15_RLHF"

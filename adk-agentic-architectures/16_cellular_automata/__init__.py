@@ -1,8 +1,6 @@
-"""
-Exposes the root_agent for the ADK Cellular Automata agent.
-"""
-
 from types import SimpleNamespace
-from .cellular_automata_agent import root_agent
+from .cellular_automata_agent import create_cellular_automata_agent, load_config
 
+default_config = load_config()
+root_agent = create_cellular_automata_agent(default_config)
 agent = SimpleNamespace(root_agent=root_agent)
