@@ -1,3 +1,34 @@
-name: CellularAutomataAgent
-architecture: loop
-max_iterations: 5
+# Cellular Automata Configuration
+
+# === MODEL ===
+model: "gemini-1.5-flash-latest"
+
+# === TOOLS ===
+tools:
+  - google_search
+  - code_executor
+
+# === AGENTS ===
+agents:
+  cell:
+    name: "CellAgent"
+    instruction: |
+      You are a single cell in a cellular automaton. Your state is determined by the states of your neighbors.
+      You will receive the states of your neighbors as input and must compute your new state based on a set of rules.
+  
+  grid:
+    name: "GridAgent"
+    instruction: |
+      You are the grid manager for a cellular automaton. Your role is to orchestrate the simulation by updating the state of each cell in the grid based on the rules of the automaton.
+      You will iterate through the grid, passing the state of each cell's neighbors to the CellAgent to compute the next state.
+  
+  root:
+    name: "CellularAutomata"
+    instruction: |
+      You are a cellular automata-based problem solver. You will use a grid of interacting cells to solve the user's request.
+      The simulation will be managed by the GridAgent, which will update the state of each cell based on the rules of the automaton.
+      The final state of the grid will represent the solution to the user's query.
+
+# === OUTPUT ===
+output:
+  trace_directory: "traces/16_cellular_automata"
